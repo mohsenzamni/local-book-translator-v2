@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+from book_translator.chunker import split_into_chunks
+from book_translator.config import (
+    CONTEXT_CHARS,
+    DATA_DIR,
+    DB_PATH,
+    MAX_CHUNK_CHARS,
+    OUTPUT_DIR,
+    PROJECT_ROOT,
+)
+from book_translator.glossary import load_glossary
+from book_translator.models import TextChunk
+from book_translator.normalizer import normalize_text
+from book_translator.parser import ExtractedImage, extract_document
+from book_translator.pdf_writer import create_pdf
+from book_translator.qa import validate_translation
+from book_translator.storage import TranslationStorage
+from book_translator.translator import Translator
+
+
+def document_id(
+    path: Path,
+    from_page: int = 1,
+    to_page: int | None = None,
+) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for block in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(block)
+
+    # Preserve the previous cache key for full-book and first-N-page runs.
+    if from_page == 1:
+        page_suffix = f"|pages={to_page}"
+    else:
+        page_suffix = f"|range={from_page}:{to_page}"
+    digest.update(page_suffix.encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _default_output_path(
+    pdf_path: Path,
+    from_page: int,
+    to_page: int | None,
+) -> Path:
+    if from_page == 1 and to_page is None:
+        filename = f"{pdf_path.stem}-fa.pdf"
+    else:
+        end = str(to_page) if to_page is not None else "end"
+        filename = f"{pdf_path.stem}-pages-{from_page}-{end}-fa.pdf"
+    return OUTPUT_DIR / filename
+
+
+def translate_pdf(
+    pdf_path: Path,
+    output_path: Path | None = None,
+    from_page: int = 1,
+    to_page: int | None = None,
+    force: bool = False,
+    max_pages: int | None = None,
+) -> None:
+    if not pdf_path.is_file():
+        raise FileNotFoundError(pdf_path)
+    if max_pages is not None:
+        if from_page != 1 or to_page is not None:
+            raise ValueError("Do not combine --max-pages with page-range options.")
+        to_page = max_pages
+    if from_page < 1:
+        raise ValueError("from_page must be 1 or greater.")
+    if to_page is not None and to_page < from_page:
+        raise ValueError("to_page cannot be smaller than from_page.")
+
+    doc_id = document_id(pdf_path, from_page, to_page)
+    image_dir = DATA_DIR / "images" / doc_id
+
+    print(f"Extracting PDF pages {from_page} to {to_page or 'end'}...")
+    source_markdown, images = extract_document(
+        pdf_path,
+        image_dir=image_dir,
+        from_page=from_page,
+        to_page=to_page,
+    )
+    source = normalize_text(source_markdown)
+
+    chunks: list[TextChunk] = split_into_chunks(
+        source,
+        max_chars=MAX_CHUNK_CHARS,
+        context_chars=CONTEXT_CHARS,
+    )
+    if not chunks:
+        raise ValueError("No text was extracted from the selected PDF pages.")
+
+    saved_image_count = sum(1 for image in images if image.path is not None)
+    print(f"Extracted {len(chunks)} chunks and saved {saved_image_count} images.")
+
+    storage = TranslationStorage(DB_PATH)
+    storage.prepare_chunks(doc_id, chunks)
+    if force:
+        print("Force mode enabled. Clearing cached translations for this range...")
+        storage.clear_translations(doc_id)
+
+    translator = Translator(load_glossary(PROJECT_ROOT / "glossary.json"))
+    for chunk in chunks:
+        translated = storage.get_translation(doc_id, chunk.index)
+        if translated is None:
+            translated = translator.translate(chunk.text, context=chunk.context)
+            for warning in validate_translation(chunk.text, translated):
+                print(f"QA warning, chunk {chunk.index + 1}: {warning}")
+            storage.save_translation(doc_id, chunk.index, translated)
+        print(f"Processed {chunk.index + 1}/{len(chunks)}")
+
+    translations = storage.get_all_translations(doc_id)
+    final_output = output_path or _default_output_path(
+        pdf_path, from_page, to_page
+    )
+    create_pdf(translations, final_output, images=images)
+    print(f"Output created: {final_output}")

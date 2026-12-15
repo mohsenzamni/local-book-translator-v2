@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from book_translator.config import OUTPUT_DIR, ensure_directories
+from book_translator.pipeline import translate_pdf
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="book-translator",
+        description="Translate PDF books into Persian while preserving figures.",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    translate = commands.add_parser("translate", help="Translate a PDF or page range.")
+    translate.add_argument("pdf", type=Path, help="Input PDF file")
+    translate.add_argument(
+        "--from-page", type=int, default=1,
+        help="First PDF page to translate (1-based, inclusive).",
+    )
+    translate.add_argument(
+        "--to-page", type=int, default=None,
+        help="Last PDF page to translate (1-based, inclusive). Omit for end of file.",
+    )
+    translate.add_argument(
+        "--max-pages", type=int, default=None,
+        help="Backward-compatible alias for translating pages 1 through N.",
+    )
+    translate.add_argument(
+        "-o", "--output", type=Path, default=None,
+        help=f"Output PDF path (default: {OUTPUT_DIR}).",
+    )
+    translate.add_argument(
+        "--force", action="store_true",
+        help="Retranslate this selected range, ignoring cached translations.",
+    )
+    return parser
+
+
+def main() -> None:
+    args = build_parser().parse_args()
+    ensure_directories()
+
+    if args.command == "translate":
+        translate_pdf(
+            pdf_path=args.pdf,
+            output_path=args.output,
+            from_page=args.from_page,
+            to_page=args.to_page,
+            max_pages=args.max_pages,
+            force=args.force,
+        )
+
+
+if __name__ == "__main__":
+    main()

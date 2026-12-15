@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-book-translator"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "docling>=2.0",
+    "requests>=2.31",
+    "python-dotenv>=1.0",
+    "reportlab>=4.0",
+    "arabic-reshaper>=3.0",
+    "python-bidi>=0.4"
+]
+
+[project.scripts]
+book-translator = "book_translator.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
