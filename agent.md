@@ -3,9 +3,10 @@
 ## Project overview
 
 Local Book Translator is a Python 3.12+ command-line application that extracts
-text and pictures from English PDF books, translates text into Persian through
-a GapGPT-compatible chat-completions API, caches translations in SQLite, and
-generates a right-to-left HTML document and PDF using Chrome or Edge.
+text and pictures from English PDF books or readable text from public HTML
+articles, translates text into Persian through a GapGPT-compatible
+chat-completions API, caches translations in SQLite, and generates a
+right-to-left HTML document and PDF using Chrome or Edge.
 
 The project also provides separate glossary candidate extraction, AI review,
 and import tools. They are utility modules and are not part of the main
@@ -18,6 +19,8 @@ and import tools. They are utility modules and are not part of the main
   translation, quality warnings, and output generation.
 - `parser.py`: extracts PDF Markdown and pictures using Docling, then replaces
   picture placeholders with stable image markers.
+- `article_parser.py`: fetches public HTML pages and extracts readable article
+  content, following only redirects to public hosts.
 - `normalizer.py`, `chunker.py`, `models.py`: prepare source text and represent
   context-aware translation chunks.
 - `translator.py`, `glossary.py`, `config.py`: API configuration, glossary
@@ -36,11 +39,10 @@ and import tools. They are utility modules and are not part of the main
 
 ## Main translation flow
 
-1. `cli.py` parses the PDF path, inclusive 1-based page range, output path,
-   legacy `--max-pages` option, and `--force`.
-2. `pipeline.py` hashes the source PDF and selected page range for a stable
-   document ID. Docling extracts Markdown and image assets; image anchors are
-   preserved through translation as `[[[IMAGE_000001]]]`-style markers.
+1. `cli.py` parses PDF translation options or a public article URL.
+2. `pipeline.py` identifies PDFs by content and page range, and articles by
+   normalized URL. Docling extracts PDF Markdown and image assets;
+   `article_parser.py` extracts article text from public HTML.
 3. Extracted text is normalized and split into bounded chunks. Each chunk may
    include a trailing slice of the prior chunk as context; context is sent to
    the model but should not be translated.

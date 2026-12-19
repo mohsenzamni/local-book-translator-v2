@@ -6,14 +6,13 @@ import argparse
 from pathlib import Path
 
 from book_translator.config import OUTPUT_DIR, ensure_directories
-from book_translator.pipeline import translate_pdf
 
 
 def build_parser() -> argparse.ArgumentParser:
     """Define the supported translation command and its options."""
     parser = argparse.ArgumentParser(
         prog="book-translator",
-        description="Translate PDF books into Persian while preserving figures.",
+        description="Translate PDF books and HTML articles into Persian.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -39,6 +38,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--force", action="store_true",
         help="Retranslate this selected range, ignoring cached translations.",
     )
+
+    translate_url = commands.add_parser(
+        "translate-url",
+        help="Fetch and translate an HTML article URL into Persian.",
+    )
+    translate_url.add_argument("url", help="Public HTTP or HTTPS article URL")
+    translate_url.add_argument(
+        "-o", "--output", type=Path, default=None,
+        help=f"Output PDF path (default: {OUTPUT_DIR}).",
+    )
+    translate_url.add_argument(
+        "--force", action="store_true",
+        help="Retranslate the article, ignoring cached translations.",
+    )
     return parser
 
 
@@ -48,12 +61,22 @@ def main() -> None:
     ensure_directories()
 
     if args.command == "translate":
+        from book_translator.pipeline import translate_pdf
+
         translate_pdf(
             pdf_path=args.pdf,
             output_path=args.output,
             from_page=args.from_page,
             to_page=args.to_page,
             max_pages=args.max_pages,
+            force=args.force,
+        )
+    elif args.command == "translate-url":
+        from book_translator.pipeline import translate_article_url
+
+        translate_article_url(
+            url=args.url,
+            output_path=args.output,
             force=args.force,
         )
 

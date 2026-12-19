@@ -1,6 +1,6 @@
 # Local Book Translator v2
 
-Local Book Translator translates English PDF books into Persian while extracting supported figures and preserving image positions as text anchor markers.
+Local Book Translator translates English PDF books and public HTML articles into Persian. For PDFs, it extracts supported figures and preserves image positions as text anchor markers.
 
 The project uses:
 
@@ -79,6 +79,21 @@ Translate the entire PDF:
 
 ```powershell
 book-translator translate .\input\book.pdf
+```
+
+Translate an article from a public web page:
+
+```powershell
+book-translator translate-url https://www.anthropic.com/research/building-effective-agents
+```
+
+The command extracts the article's readable text, translates it using the
+configured API and glossary, and writes a Persian HTML file and PDF under
+`output/`. Use `--output` to choose a different PDF path or `--force` to
+translate it again instead of reusing cached chunks:
+
+```powershell
+book-translator translate-url https://example.com/article --output .\output\article-fa.pdf --force
 ```
 
 Translate a closed, inclusive page range:
@@ -254,15 +269,17 @@ Translations are cached in:
 data/translations.sqlite3
 ```
 
-The cache identity combines:
+The cache identity uses the PDF's SHA-256 digest and selected page range, or
+the normalized URL for an HTML article, together with a sequential chunk index.
+For PDFs, the page-range suffix can look like `pages=30` or `range=20:30`.
 
-- A SHA-256 digest of the PDF file bytes.
-- A range suffix such as `pages=30` or `range=20:30`.
-- A sequential chunk index.
+The normalized source text for each chunk is stored alongside the translation
+and invalidates that chunk's cached translation when extraction or
+normalization changes it.
 
-The normalized source text for each chunk is stored alongside the translation and invalidates that chunk's cached translation when extraction or normalization changes it.
-
-Running the same command again reuses translations when the PDF bytes, page range, and extracted chunk source text are unchanged. If a chunk's source text changes, only that chunk's cached translation is invalidated.
+Running the same command again reuses translations when the PDF or article URL
+and extracted chunk source text are unchanged. If a chunk's source text changes,
+only that chunk's cached translation is invalidated.
 
 Use `--force` to clear cached translations for the selected range and translate them again:
 
@@ -316,5 +333,6 @@ Chrome or Edge is discovered automatically, or it can be selected explicitly wit
 - Extracted images are placed only where the model retains a corresponding image token.
 - Missing image files are shown as placeholders in HTML/PDF.
 - The project does not preserve the original page layout or page numbering inside the rebuilt document.
+- Web article extraction uses the page's static HTML and may not include text rendered only by JavaScript or content behind a login.
 - Cache reuse does not include the API model or glossary as part of its key. A changed model or glossary can require `--force`.
 - Test a small representative page range before translating the complete document.

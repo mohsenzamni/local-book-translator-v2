@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from pathlib import Path
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
+from book_translator.article_parser import fetch_article
 from book_translator.chunker import split_into_chunks
 from book_translator.config import (
     CONTEXT_CHARS,
@@ -17,11 +21,13 @@ from book_translator.config import (
 from book_translator.glossary import load_glossary
 from book_translator.models import TextChunk
 from book_translator.normalizer import normalize_text
-from book_translator.parser import ExtractedImage, extract_document
 from book_translator.pdf_writer import create_pdf
 from book_translator.qa import validate_translation
 from book_translator.storage import TranslationStorage
 from book_translator.translator import Translator
+
+if TYPE_CHECKING:
+    from book_translator.parser import ExtractedImage
 
 
 def document_id(
@@ -58,6 +64,52 @@ def _default_output_path(
     return OUTPUT_DIR / filename
 
 
+def _default_article_output_path(title: str, url: str) -> Path:
+    """Choose a filename from the article title, falling back to its host."""
+    stem = re.sub(r"[^\w.-]+", "-", title, flags=re.UNICODE).strip("-.")
+    if not stem:
+        stem = urlsplit(url).hostname or "article"
+    return OUTPUT_DIR / f"{stem[:100]}-fa.pdf"
+
+
+def _translate_source(
+    doc_id: str,
+    source_markdown: str,
+    output_path: Path,
+    force: bool,
+    images: list[ExtractedImage] | None = None,
+) -> None:
+    """Normalize, cache, translate and render extracted document text."""
+    source = normalize_text(source_markdown)
+    chunks: list[TextChunk] = split_into_chunks(
+        source,
+        max_chars=MAX_CHUNK_CHARS,
+        context_chars=CONTEXT_CHARS,
+    )
+    if not chunks:
+        raise ValueError("No readable text was extracted from the source.")
+
+    print(f"Prepared {len(chunks)} translation chunks.")
+    storage = TranslationStorage(DB_PATH)
+    storage.prepare_chunks(doc_id, chunks)
+    if force:
+        print("Force mode enabled. Clearing cached translations...")
+        storage.clear_translations(doc_id)
+
+    translator = Translator(load_glossary(PROJECT_ROOT / "glossary.json"))
+    for chunk in chunks:
+        translated = storage.get_translation(doc_id, chunk.index)
+        if translated is None:
+            translated = translator.translate(chunk.text, context=chunk.context)
+            for warning in validate_translation(chunk.text, translated):
+                print(f"QA warning, chunk {chunk.index + 1}: {warning}")
+            storage.save_translation(doc_id, chunk.index, translated)
+        print(f"Processed {chunk.index + 1}/{len(chunks)}")
+
+    create_pdf(storage.get_all_translations(doc_id), output_path, images=images)
+    print(f"Output created: {output_path}")
+
+
 def translate_pdf(
     pdf_path: Path,
     output_path: Path | None = None,
@@ -67,6 +119,8 @@ def translate_pdf(
     max_pages: int | None = None,
 ) -> None:
     """Translate a PDF page range and write its companion HTML and PDF files."""
+    from book_translator.parser import extract_document
+
     if not pdf_path.is_file():
         raise FileNotFoundError(pdf_path)
     if max_pages is not None:
@@ -88,38 +142,24 @@ def translate_pdf(
         from_page=from_page,
         to_page=to_page,
     )
-    source = normalize_text(source_markdown)
-
-    chunks: list[TextChunk] = split_into_chunks(
-        source,
-        max_chars=MAX_CHUNK_CHARS,
-        context_chars=CONTEXT_CHARS,
-    )
-    if not chunks:
-        raise ValueError("No text was extracted from the selected PDF pages.")
-
-    saved_image_count = sum(1 for image in images if image.path is not None)
-    print(f"Extracted {len(chunks)} chunks and saved {saved_image_count} images.")
-
-    storage = TranslationStorage(DB_PATH)
-    storage.prepare_chunks(doc_id, chunks)
-    if force:
-        print("Force mode enabled. Clearing cached translations for this range...")
-        storage.clear_translations(doc_id)
-
-    translator = Translator(load_glossary(PROJECT_ROOT / "glossary.json"))
-    for chunk in chunks:
-        translated = storage.get_translation(doc_id, chunk.index)
-        if translated is None:
-            translated = translator.translate(chunk.text, context=chunk.context)
-            for warning in validate_translation(chunk.text, translated):
-                print(f"QA warning, chunk {chunk.index + 1}: {warning}")
-            storage.save_translation(doc_id, chunk.index, translated)
-        print(f"Processed {chunk.index + 1}/{len(chunks)}")
-
-    translations = storage.get_all_translations(doc_id)
     final_output = output_path or _default_output_path(
         pdf_path, from_page, to_page
     )
-    create_pdf(translations, final_output, images=images)
-    print(f"Output created: {final_output}")
+    saved_image_count = sum(1 for image in images if image.path is not None)
+    print(f"Saved {saved_image_count} images.")
+    _translate_source(doc_id, source_markdown, final_output, force, images)
+
+
+def translate_article_url(
+    url: str,
+    output_path: Path | None = None,
+    force: bool = False,
+) -> None:
+    """Fetch an HTML article, translate it to Persian, and write HTML and PDF."""
+    article = fetch_article(url)
+    digest = hashlib.sha256(f"article|{article.url}".encode("utf-8")).hexdigest()
+    final_output = output_path or _default_article_output_path(
+        article.title, article.url
+    )
+    print(f"Extracted article: {article.title}")
+    _translate_source(digest, article.markdown, final_output, force)
