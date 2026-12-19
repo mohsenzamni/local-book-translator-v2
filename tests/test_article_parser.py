@@ -1,4 +1,7 @@
+from io import BytesIO
+
 import pytest
+import requests
 
 from book_translator import article_parser
 
@@ -77,3 +80,62 @@ def test_fetch_article_rejects_non_public_hosts(monkeypatch):
 
     with pytest.raises(ValueError, match="public IP"):
         article_parser.fetch_article("http://localhost/article")
+
+
+@pytest.mark.parametrize(
+    ("body_encoding", "detected_encoding", "header_encoding"),
+    [
+        ("utf-8", "utf-8", "iso-8859-1"),
+        ("windows-1252", None, "windows-1252"),
+        ("utf-8", None, None),
+    ],
+)
+def test_fetch_article_decodes_streamed_response(
+    monkeypatch, body_encoding, detected_encoding, header_encoding
+):
+    source = "<article><h1>Caf\u00e9</h1><p>Readable text.</p></article>"
+    response = requests.Response()
+    response.status_code = 200
+    response.headers["Content-Type"] = "text/html"
+    response.encoding = header_encoding
+    response.raw = BytesIO(source.encode(body_encoding))
+    monkeypatch.setattr(
+        article_parser.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, None, ("8.8.8.8", 443))],
+    )
+    monkeypatch.setattr(
+        article_parser.requests, "Session", lambda: _FakeSession(response)
+    )
+
+    class Detector:
+        @staticmethod
+        def detect(content):
+            assert content == source.encode(body_encoding)
+            return {"encoding": detected_encoding}
+
+    monkeypatch.setattr(article_parser.requests.compat, "chardet", Detector)
+
+    result = article_parser.fetch_article("https://example.com/article")
+
+    assert result.title == "Caf\u00e9"
+    assert "Readable text." in result.markdown
+
+
+def test_fetch_article_rejects_oversized_stream(monkeypatch):
+    response = requests.Response()
+    response.status_code = 200
+    response.headers["Content-Type"] = "text/html"
+    response.raw = BytesIO(b"<article>Too large</article>")
+    monkeypatch.setattr(article_parser, "_MAX_PAGE_BYTES", 10)
+    monkeypatch.setattr(
+        article_parser.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, None, ("8.8.8.8", 443))],
+    )
+    monkeypatch.setattr(
+        article_parser.requests, "Session", lambda: _FakeSession(response)
+    )
+
+    with pytest.raises(ValueError, match="5 MB size limit"):
+        article_parser.fetch_article("https://example.com/article")

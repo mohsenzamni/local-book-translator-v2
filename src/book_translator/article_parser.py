@@ -252,7 +252,11 @@ def fetch_article(url: str) -> HtmlArticle:
                 content.extend(block)
                 if len(content) > _MAX_PAGE_BYTES:
                     raise ValueError("Article HTML exceeds the 5 MB size limit.")
-            encoding = response.apparent_encoding or response.encoding or "utf-8"
+            detector = requests.compat.chardet
+            apparent_encoding = (
+                detector.detect(bytes(content))["encoding"] if detector else "utf-8"
+            )
+            encoding = apparent_encoding or response.encoding or "utf-8"
             source_html = content.decode(encoding, errors="replace")
             break
         finally:
