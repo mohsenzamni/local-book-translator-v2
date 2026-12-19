@@ -10,7 +10,10 @@ from pathlib import Path
 from typing import Any
 
 from book_translator.config import DATA_DIR, PROJECT_ROOT
-from book_translator.glossary_analyzer import GlossaryAnalyzer
+from book_translator.glossary_analyzer import (
+    AUTO_APPROVE_CONFIDENCE,
+    GlossaryAnalyzer,
+)
 from book_translator.glossary_extractor import (
     extract_candidates,
     load_extraction_cache,
@@ -145,13 +148,17 @@ def build_glossary(
     print(f"Review JSON:    {analyzed_path}")
     print(f"Review CSV:     {review_csv}")
     print(f"Approved JSON:  {approved_path}")
-    print("\nReview specialized/proper_name rows. Set status=approved and")
-    print("fill approved_translation, then run import-approved.")
+    print("\nHigh-confidence, unambiguous AI suggestions are auto-approved.")
+    print("Review pending rows, then run import-approved to update glossary.json.")
     return analyzed
 
 
 def import_approved_terms(review_path: Path, output_path: Path) -> None:
-    """Import approved translations and their observed variants into JSON."""
+    """Import approved translations and their observed variants into JSON.
+
+    AI recommendations are accepted automatically only when they are
+    high-confidence, unambiguous terminology with a suggested translation.
+    """
     if not review_path.is_file():
         raise FileNotFoundError(review_path)
 
@@ -163,10 +170,27 @@ def import_approved_terms(review_path: Path, output_path: Path) -> None:
 
     glossary = {}
     for row in rows:
-        if str(row.get("status", "")).strip().lower() != "approved":
+        status = str(row.get("status", "")).strip().lower()
+        recommended_status = str(row.get("recommended_status", "")).strip().lower()
+        classification = str(row.get("classification", "")).strip().lower()
+        try:
+            confidence = float(row.get("confidence", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            confidence = 0.0
+        ambiguity = str(row.get("ambiguity", "") or "").strip()
+        auto_approved = (
+            recommended_status == "approved"
+            and classification in {"specialized", "proper_name"}
+            and confidence >= AUTO_APPROVE_CONFIDENCE
+            and not ambiguity
+        )
+        if status != "approved" and not auto_approved:
             continue
         term = str(row.get("term", "")).strip()
-        translation = str(row.get("approved_translation", "")).strip()
+        translation = str(
+            row.get("approved_translation", "")
+            or (row.get("suggested_translation", "") if auto_approved else "")
+        ).strip()
         if term and translation:
             glossary[term] = translation
             # Add observed surface variants to the simple runtime glossary.

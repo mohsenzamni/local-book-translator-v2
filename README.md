@@ -64,6 +64,10 @@ If the font is missing, PDF generation warns about it and uses the browser's fal
 
 ## Usage
 
+Run the examples below from the project root with the virtual environment
+activated. They use Windows PowerShell; replace `.\input\book.pdf` with your
+own PDF path.
+
 Create an `input` directory and put the source PDF inside it:
 
 ```text
@@ -105,6 +109,141 @@ Choose a custom PDF output path:
 
 ```powershell
 book-translator translate .\input\book.pdf --from-page 20 --to-page 30 --output .\output\selected-pages.pdf
+```
+
+## Glossary
+
+The glossary is optional. Translation reads `glossary.json` in the project
+root; if it is missing, translation proceeds without glossary terms. Creating
+a glossary and translating are separate steps. For example, to build a glossary
+and then translate pages 201 through 300:
+
+```powershell
+python -m book_translator.glossary_builder build .\input\book.pdf
+python -m book_translator.glossary_builder import-approved .\data\glossary\review.csv
+book-translator translate .\input\book.pdf --from-page 201 --to-page 300
+```
+
+### Build candidates
+
+The builder extracts text from the **entire PDF**, not just the page range to
+be translated. It finds and ranks English candidate phrases and technical
+single words, records observed variants and up to three snippets of source
+context, and sends candidates to the configured model for classification and
+suggested Persian translations. These suggestions depend on the model and
+should be checked for quality. Both the builder's AI analysis and the separate
+reviewer use the configured API key and model; their prompts are tailored to
+the book *AI Engineering*.
+
+The default build creates:
+
+| File | Contents |
+| --- | --- |
+| `data/glossary/candidates.json` | Extracted terms, frequencies, variants and contexts |
+| `data/glossary/review.json` | Candidate analysis and review fields |
+| `data/glossary/review.csv` | Spreadsheet-editable review rows |
+| `data/glossary/glossary.json` | Approved canonical terms from the build; not the runtime glossary |
+
+Building again replaces these files, including any manual edits. Save a copy
+first if needed. Extracted source text is cached under `data/extracted/` and
+reused when the PDF fingerprint matches.
+
+Build options:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `--output-dir PATH` | `data/glossary` | Directory for build files |
+| `--min-frequency N` | `2` | Minimum occurrences for non-acronyms; acronyms may appear once |
+| `--max-candidates N` | `300` | Maximum number of ranked candidates to analyze |
+| `--batch-size N` | `35` | Number of candidates per AI analysis batch |
+| `--no-ai` | off | Extract candidates without API analysis; rows remain pending with no suggested translation |
+| `--refresh-extraction` | off | Re-extract the PDF instead of using the source-text cache |
+
+For example:
+
+```powershell
+python -m book_translator.glossary_builder build .\input\book.pdf --max-candidates 500 --min-frequency 3
+python -m book_translator.glossary_builder build .\input\book.pdf --no-ai --output-dir .\data\manual-glossary
+```
+
+### Approve and import terms
+
+For the current builder, AI suggestions classified as specialized terms or
+proper names are automatically approved when confidence is at least 0.75,
+there is no reported ambiguity, and a translation is available. The approved
+translation is filled automatically. Other specialized terms remain `pending`;
+general terms are `excluded`. With `--no-ai`, all rows are pending.
+
+To approve a row manually, open `data/glossary/review.csv` in a spreadsheet
+editor, set `status` to `approved`, and fill `approved_translation` with the
+desired translation. Copy or adjust `suggested_translation` if appropriate.
+Setting `status` alone does not supply a translation. Save as UTF-8 CSV and
+keep the column headers. For example:
+
+| term | suggested_translation | approved_translation | status |
+| --- | --- | --- | --- |
+| prompt engineering | مهندسی پرامپت | مهندسی پرامپت | approved |
+
+Import the edited or automatically approved rows:
+
+```powershell
+python -m book_translator.glossary_builder import-approved .\data\glossary\review.csv
+```
+
+The importer accepts CSV or JSON review rows and writes the project-root
+`glossary.json` by default, including observed variants. It **replaces**, rather
+than merges with, any existing output; if nothing qualifies, it writes `{}`.
+The build's `data/glossary/glossary.json` is not used automatically. To write
+to another path, use `--output`; translation still reads only the root file:
+
+```powershell
+python -m book_translator.glossary_builder import-approved .\data\glossary\review.json --output .\output\glossary.json
+```
+
+The runtime glossary is a JSON object mapping English source terms to Persian
+translations. For each translation chunk, the app selects matching terms
+case-insensitively at word boundaries, preferring longer overlapping matches,
+and supplies them to the model as instructions. It does not mechanically
+replace words or guarantee that the model follows each instruction.
+
+### Optional: separate AI review
+
+The standalone reviewer can review candidate rows in JSON, CSV, XLSX or XLSM
+format. Excel input and XLSX output require `openpyxl`:
+
+```powershell
+python -m pip install openpyxl
+python -m book_translator.glossary_review .\data\glossary\candidates.json --output-dir .\data\glossary-review --batch-size 25
+python -m book_translator.glossary_builder import-approved .\data\glossary-review\review.csv
+```
+
+`--output-dir` defaults to `data/glossary-review` and `--batch-size` to 25.
+The reviewer writes `review.json`, `review.csv`, an XLSX file when `openpyxl`
+is installed, and a checkpoint so interrupted work can resume. Reuse the same
+input, model, output directory **and batch size** when resuming.
+
+The reviewer emits `recommended_status`, which is distinct from the manual
+`status` field. The importer accepts a recommendation of `approved` when the
+row is specialized or a proper name, has confidence of at least 0.75, has no
+ambiguity, and has a translation in `approved_translation` or
+`suggested_translation`; an explicit approved translation takes precedence.
+To manually approve other rows, set `status=approved` and
+fill `approved_translation`. To exclude a row with an `approved`
+recommendation, change `recommended_status` as well as `status`: the importer
+otherwise accepts that recommendation even when `status` is `excluded` or
+`pending`. Import the CSV or JSON output, not the XLSX file.
+
+### Command help
+
+For all supported options:
+
+```powershell
+book-translator --help
+book-translator translate --help
+python -m book_translator.glossary_builder --help
+python -m book_translator.glossary_builder build --help
+python -m book_translator.glossary_builder import-approved --help
+python -m book_translator.glossary_review --help
 ```
 
 ## Cache and Force Mode

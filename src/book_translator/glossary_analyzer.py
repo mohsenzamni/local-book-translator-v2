@@ -74,6 +74,7 @@ _ALWAYS_GENERAL = {
     "result", "way", "time", "part", "process", "problem", "example",
     "case", "paper", "study",
 }
+AUTO_APPROVE_CONFIDENCE = 0.75
 
 
 def _extract_json(content: str) -> dict[str, Any]:
@@ -104,22 +105,38 @@ def _normalize_result(candidate: dict, result: dict) -> dict:
 
     translation = str(result.get("suggested_translation", "") or "").strip()
     definition = str(result.get("definition", "") or "").strip()
+    ambiguity = str(result.get("ambiguity", "") or "").strip()
+    try:
+        confidence = float(result.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        confidence = 0.0
     if classification == "general":
         translation = ""
         definition = ""
     elif classification == "proper_name" and not translation:
         translation = term
 
+    auto_approved = (
+        classification in {"specialized", "proper_name"}
+        and confidence >= AUTO_APPROVE_CONFIDENCE
+        and not ambiguity
+        and bool(translation)
+    )
+
     return {
         **candidate,
         "classification": classification,
         "category": str(result.get("category", "عمومی" if classification == "general" else "نامشخص")),
         "definition": definition,
-        "ambiguity": str(result.get("ambiguity", "") or "").strip(),
+        "ambiguity": ambiguity,
         "suggested_translation": translation,
-        "confidence": result.get("confidence", 0.0),
-        "status": "pending" if classification in {"specialized", "proper_name"} else "excluded",
-        "approved_translation": "",
+        "confidence": confidence,
+        "status": (
+            "approved" if auto_approved
+            else "pending" if classification in {"specialized", "proper_name"}
+            else "excluded"
+        ),
+        "approved_translation": translation if auto_approved else "",
     }
 
 
