@@ -4,8 +4,14 @@ from book_translator import article_parser, pipeline
 def test_translate_article_uses_shared_translation_pipeline(monkeypatch, tmp_path):
     article = article_parser.HtmlArticle(
         title="Effective Agents",
-        markdown="# Effective Agents\n\nArticle text.",
+        markdown="# Effective Agents\n\nArticle text.\n\n[[[IMAGE_000001]]]",
         url="https://example.com/article",
+        images=[
+            article_parser.ArticleImage(
+                image_id="IMAGE_000001",
+                path=tmp_path / "article-image.png",
+            )
+        ],
     )
     captured = {}
 
@@ -29,4 +35,4 @@ def test_translate_article_uses_shared_translation_pipeline(monkeypatch, tmp_pat
     assert captured["source"] == article.markdown
     assert captured["output"] == tmp_path / "Effective-Agents-fa.pdf"
     assert captured["force"] is True
-    assert captured["images"] is None
+    assert captured["images"] == article.images

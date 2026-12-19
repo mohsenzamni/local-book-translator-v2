@@ -89,8 +89,10 @@ book-translator translate-url https://www.anthropic.com/research/building-effect
 
 The command extracts the article's readable text, translates it using the
 configured API and glossary, and writes a Persian HTML file and PDF under
-`output/`. Use `--output` to choose a different PDF path or `--force` to
-translate it again instead of reusing cached chunks:
+`output/`. Supported article images are downloaded locally for the output and
+linked text remains clickable in the HTML and PDF. Use `--output` to choose a
+different PDF path or `--force` to translate it again instead of reusing
+cached chunks:
 
 ```powershell
 book-translator translate-url https://example.com/article --output .\output\article-fa.pdf --force

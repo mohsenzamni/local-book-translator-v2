@@ -34,7 +34,9 @@ class _FakeSession:
         return self.response
 
 
-def test_fetch_article_extracts_article_and_omits_page_navigation(monkeypatch):
+def test_fetch_article_extracts_article_and_preserves_images_and_links(
+    monkeypatch, tmp_path
+):
     source = b"""
     <html><head><title>Article</title></head>
       <body><nav>Navigation text</nav>
@@ -42,6 +44,9 @@ def test_fetch_article_extracts_article_and_omits_page_navigation(monkeypatch):
           <h1>Building Effective Agents</h1>
           <p>Agents use tools to complete tasks.</p>
           <p>Read the <a href="https://example.com/docs">documentation</a>.</p>
+          <p>Article text <img src="diagram.png" alt="Diagram description"> continues.</p>
+          <p><img srcset="/small.png 1x, /large.png 2x" alt="Responsive diagram"></p>
+          <p><a href="/photo"><img src="/linked.png" alt="Linked diagram"></a></p>
           <script>tracking code</script>
         </article></main>
         <footer>Footer text</footer>
@@ -58,6 +63,14 @@ def test_fetch_article_extracts_article_and_omits_page_navigation(monkeypatch):
         "Session",
         lambda: _FakeSession(_FakeResponse(source)),
     )
+    image_path = tmp_path / "diagram.png"
+    image_path.write_bytes(b"image data")
+    downloaded = []
+    monkeypatch.setattr(
+        article_parser,
+        "_download_image",
+        lambda image_url, _destination: downloaded.append(image_url) or image_path,
+    )
 
     result = article_parser.fetch_article("https://example.com/article")
 
@@ -66,6 +79,17 @@ def test_fetch_article_extracts_article_and_omits_page_navigation(monkeypatch):
     assert "Agents use tools to complete tasks." in result.markdown
     assert "\n\nAgents use tools" in result.markdown
     assert "[documentation](https://example.com/docs)" in result.markdown
+    assert "[[[IMAGE_000001]]]" in result.markdown
+    assert "[[[IMAGE_000002]]]" in result.markdown
+    assert "[[[IMAGE_000003]]](https://example.com/photo)" in result.markdown
+    assert downloaded == [
+        "https://example.com/diagram.png",
+        "https://example.com/small.png",
+        "https://example.com/linked.png",
+    ]
+    assert len(result.images) == 3
+    assert result.images[0].image_id == "IMAGE_000001"
+    assert result.images[0].path == image_path
     assert "Navigation text" not in result.markdown
     assert "Footer text" not in result.markdown
     assert "tracking code" not in result.markdown
@@ -80,6 +104,29 @@ def test_fetch_article_rejects_non_public_hosts(monkeypatch):
 
     with pytest.raises(ValueError, match="public IP"):
         article_parser.fetch_article("http://localhost/article")
+
+
+def test_download_article_image_saves_supported_raster_type(monkeypatch, tmp_path):
+    response = _FakeResponse(b"png image")
+    response.headers = {"Content-Type": "image/png"}
+    monkeypatch.setattr(
+        article_parser.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [(None, None, None, None, ("8.8.8.8", 443))],
+    )
+    monkeypatch.setattr(
+        article_parser.requests,
+        "Session",
+        lambda: _FakeSession(response),
+    )
+
+    image_path = article_parser._download_image(
+        "https://example.com/image",
+        tmp_path / "image_000001",
+    )
+
+    assert image_path.name == "image_000001.png"
+    assert image_path.read_bytes() == b"png image"
 
 
 @pytest.mark.parametrize(

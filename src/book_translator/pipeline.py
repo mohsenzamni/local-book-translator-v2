@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from book_translator.article_parser import fetch_article
+from book_translator.article_parser import ArticleImage, fetch_article
 from book_translator.chunker import split_into_chunks
 from book_translator.config import (
     CONTEXT_CHARS,
@@ -77,7 +77,7 @@ def _translate_source(
     source_markdown: str,
     output_path: Path,
     force: bool,
-    images: list[ExtractedImage] | None = None,
+    images: list[ExtractedImage | ArticleImage] | None = None,
 ) -> None:
     """Normalize, cache, translate and render extracted document text."""
     source = normalize_text(source_markdown)
@@ -162,4 +162,10 @@ def translate_article_url(
         article.title, article.url
     )
     print(f"Extracted article: {article.title}")
-    _translate_source(digest, article.markdown, final_output, force)
+    _translate_source(
+        digest,
+        article.markdown,
+        final_output,
+        force,
+        article.images,
+    )

@@ -87,8 +87,10 @@ book-translator translate-url https://www.anthropic.com/research/building-effect
 
 این دستور متن خوانای مقاله را از صفحه عمومی استخراج می‌کند، با استفاده از API
 و واژه‌نامه پیکربندی‌شده ترجمه می‌کند و فایل‌های HTML و PDF فارسی را در پوشه
-`output/` می‌سازد. برای تعیین مسیر PDF خروجی یا ترجمه مجدد به‌جای استفاده از
-ترجمه‌های ذخیره‌شده، از گزینه‌های `--output` و `--force` استفاده کنید:
+`output/` می‌سازد. تصویرهای مقاله برای نمایش در خروجی دریافت می‌شوند و لینک‌های
+متن در فایل‌های HTML و PDF قابل‌کلیک باقی می‌مانند. برای تعیین مسیر PDF خروجی
+یا ترجمه مجدد به‌جای استفاده از ترجمه‌های ذخیره‌شده، از گزینه‌های `--output` و
+`--force` استفاده کنید:
 
 ```powershell
 book-translator translate-url https://example.com/article --output .\output\article-fa.pdf --force

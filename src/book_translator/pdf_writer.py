@@ -16,6 +16,11 @@ from book_translator.config import FONT_PATH
 
 
 _IMAGE_MARKER = re.compile(r"\[\[\[(IMAGE_\d{6})\]\]\]", re.IGNORECASE)
+_IMAGE_WITH_LINK = re.compile(
+    r"\[\[\[(?P<image_id>IMAGE_\d{6})\]\]\]"
+    r"(?:\((?P<href>https?://[^)\s]+)\))?",
+    re.IGNORECASE,
+)
 
 _DIGITS = "0-9۰-۹٠-٩"
 
@@ -328,7 +333,7 @@ def _render_text_with_images(
     last = 0
     footnote_ids = footnote_ids or set()
 
-    for match in _IMAGE_MARKER.finditer(text):
+    for match in _IMAGE_WITH_LINK.finditer(text):
         before = text[last:match.start()].strip()
 
         if before:
@@ -340,7 +345,11 @@ def _render_text_with_images(
                 f'<{paragraph_tag} dir="rtl">{content}</{paragraph_tag}>'
             )
 
-        output.append(_render_image(match.group(1), images))
+        image = _render_image(match.group("image_id"), images)
+        href = match.group("href")
+        if href:
+            image = f'<a href="{html.escape(href, quote=True)}">{image}</a>'
+        output.append(image)
         last = match.end()
 
     remaining = text[last:].strip()
@@ -437,6 +446,17 @@ def markdown_to_html(
         items = []
 
         for item in list_items:
+            if _IMAGE_MARKER.search(item):
+                content = "".join(
+                    _render_text_with_images(
+                        item,
+                        images,
+                        footnote_ids=footnote_ids,
+                    )
+                )
+                items.append(f'<li dir="rtl">{content}</li>')
+                continue
+
             content = _inline_markdown(item)
             content = _mark_footnote_references(
                 content,
@@ -453,6 +473,20 @@ def markdown_to_html(
         """Render buffered Markdown quote lines as one blockquote."""
         if quote_lines:
             text = " ".join(quote_lines)
+            if _IMAGE_MARKER.search(text):
+                content = "".join(
+                    _render_text_with_images(
+                        text,
+                        images,
+                        footnote_ids=footnote_ids,
+                    )
+                )
+                output.append(
+                    f'<blockquote dir="rtl">{content}</blockquote>'
+                )
+                quote_lines.clear()
+                return
+
             content = _inline_markdown(text)
             content = _mark_footnote_references(
                 content,
@@ -539,10 +573,20 @@ def markdown_to_html(
 
             header_html = "".join(
                 "<th>"
-                + _isolate_latin_runs(
-                    _mark_footnote_references(
-                        _inline_markdown(cell),
-                        footnote_ids,
+                + (
+                    "".join(
+                        _render_text_with_images(
+                            cell,
+                            images,
+                            footnote_ids=footnote_ids,
+                        )
+                    )
+                    if _IMAGE_MARKER.search(cell)
+                    else _isolate_latin_runs(
+                        _mark_footnote_references(
+                            _inline_markdown(cell),
+                            footnote_ids,
+                        )
                     )
                 )
                 + "</th>"
@@ -554,10 +598,20 @@ def markdown_to_html(
             for row in rows:
                 cells = "".join(
                     "<td>"
-                    + _isolate_latin_runs(
-                        _mark_footnote_references(
-                            _inline_markdown(cell),
-                            footnote_ids,
+                    + (
+                        "".join(
+                            _render_text_with_images(
+                                cell,
+                                images,
+                                footnote_ids=footnote_ids,
+                            )
+                        )
+                        if _IMAGE_MARKER.search(cell)
+                        else _isolate_latin_runs(
+                            _mark_footnote_references(
+                                _inline_markdown(cell),
+                                footnote_ids,
+                            )
                         )
                     )
                     + "</td>"

@@ -2,19 +2,30 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import re
 import socket
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from pathlib import Path
+from urllib.parse import quote, urljoin, urlsplit, urlunsplit
 
 import requests
 
-from book_translator.config import REQUEST_TIMEOUT_SECONDS
+from book_translator.config import DATA_DIR, REQUEST_TIMEOUT_SECONDS
 
 _MAX_PAGE_BYTES = 5 * 1024 * 1024
+_MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _MAX_REDIRECTS = 5
+_IMAGE_TYPES = {
+    "image/avif": ".avif",
+    "image/gif": ".gif",
+    "image/jpg": ".jpg",
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
 _VOID_TAGS = {
     "area", "base", "br", "col", "embed", "hr", "img", "input",
     "link", "meta", "param", "source", "track", "wbr",
@@ -28,6 +39,7 @@ _BLOCK_TAGS = {
     "h3", "h4", "h5", "h6", "header", "li", "main", "ol", "p", "pre",
     "section", "table", "tbody", "td", "th", "thead", "tr", "ul",
 }
+_IMAGE_MARKER = re.compile(r"\[\[\[IMAGE_\d{6}\]\]\]", re.IGNORECASE)
 
 
 @dataclass
@@ -98,13 +110,38 @@ def _plain_text(node: _Element) -> str:
     return " ".join(" ".join(pieces).split())
 
 
-def _render(element: _Element) -> str:
+def _image_source(attrs: dict[str, str]) -> str:
+    for name in ("data-src", "data-lazy-src", "data-original", "src"):
+        source = attrs.get(name, "").strip()
+        if source and not source.lower().startswith("data:"):
+            return source
+
+    for name in ("data-srcset", "srcset"):
+        srcset = attrs.get(name, "").strip()
+        for candidate in srcset.split(","):
+            source = candidate.strip().split(maxsplit=1)[0] if candidate.strip() else ""
+            if source and not source.lower().startswith("data:"):
+                return source
+
+    return ""
+
+
+def _render(
+    element: _Element,
+    base_url: str = "",
+    image_sources: list[str] | None = None,
+) -> str:
     tag = element.tag
     if tag in _IGNORED_TAGS:
         return ""
     if tag == "br":
         return "\n"
     if tag == "img":
+        src = _image_source(element.attrs)
+        if src and image_sources is not None:
+            image_id = f"IMAGE_{len(image_sources) + 1:06d}"
+            image_sources.append(urljoin(base_url, src))
+            return f"[[[{image_id}]]]"
         alt = element.attrs.get("alt", "").strip()
         return f"[{alt}]" if alt else ""
 
@@ -117,7 +154,7 @@ def _render(element: _Element) -> str:
         number = 1
         for child in element.children:
             if isinstance(child, _Element) and child.tag == "li":
-                content = _render(child).strip()
+                content = _render(child, base_url, image_sources).strip()
                 if content:
                     prefix = f"{number}. " if tag == "ol" else "- "
                     items.append(prefix + content)
@@ -126,16 +163,79 @@ def _render(element: _Element) -> str:
 
     if tag == "a":
         text = "".join(
-            _render(child) if isinstance(child, _Element) else child
+            _render(child, base_url, image_sources)
+            if isinstance(child, _Element)
+            else child
             for child in element.children
         ).strip()
-        href = element.attrs.get("href", "").strip()
+        href = urljoin(base_url, element.attrs.get("href", "").strip())
         if text and href.startswith(("http://", "https://")):
+            href = quote(href, safe=":/?#@!$&'*+,;=%")
+            if _IMAGE_MARKER.search(text):
+                linked_images = _IMAGE_MARKER.sub(
+                    lambda match: f"{match.group(0)}({href})",
+                    text,
+                )
+                linked_text = _IMAGE_MARKER.sub("", text).strip()
+                if linked_text:
+                    return f"[{linked_text}]({href}) {linked_images}"
+                return linked_images
             return f"[{text}]({href})"
         return text
 
+    if tag == "table":
+        rows = []
+        for child in element.children:
+            if not isinstance(child, _Element):
+                continue
+            if child.tag == "tr":
+                rows.append(child)
+            elif child.tag in {"thead", "tbody", "tfoot"}:
+                rows.extend(
+                    row
+                    for row in child.children
+                    if isinstance(row, _Element) and row.tag == "tr"
+                )
+        if not rows:
+            return ""
+
+        rendered_rows = [
+            _render(row, base_url, image_sources).strip()
+            for row in rows
+        ]
+        first_row_cell_count = sum(
+            1
+            for child in rows[0].children
+            if isinstance(child, _Element) and child.tag in {"td", "th"}
+        )
+        separator = "| " + " | ".join(
+            "---" for _ in range(first_row_cell_count)
+        ) + " |"
+        return (
+            "\n"
+            + rendered_rows[0]
+            + "\n"
+            + separator
+            + (
+                "\n" + "\n".join(rendered_rows[1:])
+                if len(rendered_rows) > 1
+                else ""
+            )
+            + "\n"
+        )
+
+    if tag == "tr":
+        cells = [
+            _render(child, base_url, image_sources).strip()
+            for child in element.children
+            if isinstance(child, _Element) and child.tag in {"td", "th"}
+        ]
+        return "\n| " + " | ".join(cells) + " |\n" if cells else ""
+
     raw_content = "".join(
-        _render(child) if isinstance(child, _Element) else child
+        _render(child, base_url, image_sources)
+        if isinstance(child, _Element)
+        else child
         for child in element.children
     )
     content = re.sub(r"[ \t\r\n]+", " ", raw_content).strip()
@@ -144,13 +244,6 @@ def _render(element: _Element) -> str:
         return f"\n{'#' * int(tag[1])} {content}\n" if content else ""
     if tag == "blockquote":
         return "\n" + "\n".join(f"> {line}" for line in content.splitlines()) + "\n"
-    if tag == "tr":
-        cells = [
-            _render(child).strip()
-            for child in element.children
-            if isinstance(child, _Element) and child.tag in {"td", "th"}
-        ]
-        return "\n| " + " | ".join(cells) + " |\n" if cells else ""
     if tag in {"td", "th"}:
         return content
     if tag in _BLOCK_TAGS:
@@ -182,10 +275,17 @@ def _article_node(root: _Element) -> _Element:
 
 
 @dataclass(frozen=True)
+class ArticleImage:
+    image_id: str
+    path: Path | None
+
+
+@dataclass(frozen=True)
 class HtmlArticle:
     title: str
     markdown: str
     url: str
+    images: list[ArticleImage] = field(default_factory=list)
 
 
 def _validated_public_url(url: str) -> str:
@@ -196,7 +296,7 @@ def _validated_public_url(url: str) -> str:
         or parts.username is not None
         or parts.password is not None
     ):
-        raise ValueError("Article URL must be a public HTTP or HTTPS URL.")
+        raise ValueError("URL must be a public HTTP or HTTPS URL.")
 
     try:
         port = parts.port or (443 if parts.scheme.lower() == "https" else 80)
@@ -213,6 +313,56 @@ def _validated_public_url(url: str) -> str:
         raise ValueError("Article URL must resolve only to public IP addresses.")
 
     return urlunsplit((parts.scheme.lower(), parts.netloc, parts.path or "/", parts.query, ""))
+
+
+def _download_image(url: str, destination: Path) -> Path:
+    """Download a bounded raster image from a public URL."""
+    current_url = _validated_public_url(url)
+    session = requests.Session()
+    headers = {
+        "Accept": ", ".join(_IMAGE_TYPES),
+        "User-Agent": "LocalBookTranslator/1.0",
+    }
+
+    for redirect_count in range(_MAX_REDIRECTS + 1):
+        response = session.get(
+            current_url,
+            headers=headers,
+            timeout=REQUEST_TIMEOUT_SECONDS,
+            allow_redirects=False,
+            stream=True,
+        )
+        try:
+            if response.is_redirect or response.is_permanent_redirect:
+                location = response.headers.get("Location")
+                if not location or redirect_count == _MAX_REDIRECTS:
+                    raise RuntimeError("Article image exceeded the redirect limit.")
+                current_url = _validated_public_url(urljoin(current_url, location))
+                continue
+
+            response.raise_for_status()
+            content_type = response.headers.get("Content-Type", "")
+            media_type = content_type.split(";", 1)[0].strip().lower()
+            extension = _IMAGE_TYPES.get(media_type)
+            if extension is None:
+                raise ValueError(f"Unsupported article image type: {content_type}")
+
+            content = bytearray()
+            for block in response.iter_content(chunk_size=64 * 1024):
+                content.extend(block)
+                if len(content) > _MAX_IMAGE_BYTES:
+                    raise ValueError("Article image exceeds the 10 MB size limit.")
+            if not content:
+                raise ValueError("Article image is empty.")
+
+            image_path = destination.with_suffix(extension)
+            image_path.parent.mkdir(parents=True, exist_ok=True)
+            image_path.write_bytes(content)
+            return image_path
+        finally:
+            response.close()
+
+    raise RuntimeError("Article image exceeded the redirect limit.")
 
 
 def fetch_article(url: str) -> HtmlArticle:
@@ -303,8 +453,43 @@ def fetch_article(url: str) -> HtmlArticle:
             "",
         )
 
-    markdown = re.sub(r"\n{3,}", "\n\n", _render(article)).strip()
+    image_sources: list[str] = []
+    markdown = re.sub(
+        r"\n{3,}",
+        "\n\n",
+        _render(article, current_url, image_sources),
+    ).strip()
     if not markdown:
         raise ValueError("No readable article text was found in the HTML page.")
 
-    return HtmlArticle(title=title or "Article", markdown=markdown, url=current_url)
+    image_dir = DATA_DIR / "images" / "articles" / hashlib.sha256(
+        current_url.encode("utf-8")
+    ).hexdigest()
+    downloaded: dict[str, Path | None] = {}
+    images: list[ArticleImage] = []
+    for index, image_url in enumerate(image_sources, start=1):
+        image_id = f"IMAGE_{index:06d}"
+        if image_url not in downloaded:
+            try:
+                downloaded[image_url] = _download_image(
+                    image_url,
+                    image_dir / image_id.lower(),
+                )
+            except (
+                OSError,
+                requests.RequestException,
+                RuntimeError,
+                ValueError,
+            ) as exc:
+                print(f"Warning: could not fetch article image {image_url}: {exc}")
+                downloaded[image_url] = None
+        images.append(
+            ArticleImage(image_id=image_id, path=downloaded[image_url])
+        )
+
+    return HtmlArticle(
+        title=title or "Article",
+        markdown=markdown,
+        url=current_url,
+        images=images,
+    )
