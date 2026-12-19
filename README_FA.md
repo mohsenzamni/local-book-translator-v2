@@ -94,6 +94,20 @@ book-translator translate-url https://www.anthropic.com/research/building-effect
 book-translator translate-url https://example.com/article --output .\output\article-fa.pdf --force
 ```
 
+برای ساخت واژه‌نامه همین مقاله پیش از ترجمه:
+
+```powershell
+python -m book_translator.glossary_builder build-url https://www.anthropic.com/research/building-effective-agents
+python -m book_translator.glossary_builder import-approved .\data\glossary\review.csv
+book-translator translate-url https://www.anthropic.com/research/building-effective-agents
+```
+
+پیشنهادها را در `data/glossary/review.csv` بررسی کنید. دستور `build-url` در
+هر اجرا مقاله را دوباره دریافت و فایل‌های بررسی را جایگزین می‌کند. با گزینه
+`--no-ai` باید ترجمه و تأیید واژه‌ها را دستی انجام دهید. دستور
+`import-approved` فایل `glossary.json` موجود در ریشه پروژه را جایگزین
+می‌کند؛ در صورت نیاز پیش از اجرا از آن نسخه پشتیبان تهیه کنید.
+
 ### ترجمه یک بازه مشخص از صفحات
 
 برای مثال، ترجمه صفحات ۲۰ تا ۳۰:

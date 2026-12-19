@@ -143,12 +143,16 @@ def _normalize_result(candidate: dict, result: dict) -> dict:
 class GlossaryAnalyzer:
     """Call the configured language model to analyze glossary candidates."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, article: bool = False) -> None:
         """Validate API credentials and prepare a reusable HTTP session."""
         if not API_KEY:
             raise RuntimeError("GAPGPT_API_KEY is missing from .env")
         self.endpoint = f"{BASE_URL}/chat/completions"
         self.session = requests.Session()
+        self.system_prompt = (
+            _SYSTEM_PROMPT.replace("the book AI Engineering", "a technical article")
+            if article else _SYSTEM_PROMPT
+        )
 
     def analyze_batch(self, candidates: list[dict]) -> list[dict]:
         """Analyze a single batch and return the model's term records."""
@@ -156,7 +160,7 @@ class GlossaryAnalyzer:
             "model": MODEL,
             "temperature": 0.1,
             "messages": [
-                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "system", "content": self.system_prompt},
                 {
                     "role": "user",
                     "content": (

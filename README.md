@@ -139,16 +139,32 @@ python -m book_translator.glossary_builder import-approved .\data\glossary\revie
 book-translator translate .\input\book.pdf --from-page 201 --to-page 300
 ```
 
+For an HTML article, build the same review files, review and import them, then
+translate the URL:
+
+```powershell
+python -m book_translator.glossary_builder build-url https://www.anthropic.com/research/building-effective-agents
+python -m book_translator.glossary_builder import-approved .\data\glossary\review.csv
+book-translator translate-url https://www.anthropic.com/research/building-effective-agents
+```
+
+`build-url` fetches the article again on every run. It accepts `--output-dir`,
+`--min-frequency`, `--max-candidates`, `--batch-size` and `--no-ai`. With
+`--no-ai`, review rows have no suggested translations and must be completed
+and approved manually. Importing replaces the existing root `glossary.json`;
+save a copy first if needed. Rebuilding replaces the review files too.
+
 ### Build candidates
 
-The builder extracts text from the **entire PDF**, not just the page range to
-be translated. It finds and ranks English candidate phrases and technical
+The PDF builder extracts text from the **entire PDF**, not just the page range to
+be translated. The PDF and URL builders find and rank English candidate phrases and technical
 single words, records observed variants and up to three snippets of source
 context, and sends candidates to the configured model for classification and
 suggested Persian translations. These suggestions depend on the model and
 should be checked for quality. Both the builder's AI analysis and the separate
-reviewer use the configured API key and model; their prompts are tailored to
-the book *AI Engineering*.
+reviewer use the configured API key and model. The PDF builder and separate
+reviewer use prompts tailored to the book *AI Engineering*; the URL builder
+uses an article-oriented prompt.
 
 The default build creates:
 
@@ -257,6 +273,7 @@ book-translator --help
 book-translator translate --help
 python -m book_translator.glossary_builder --help
 python -m book_translator.glossary_builder build --help
+python -m book_translator.glossary_builder build-url --help
 python -m book_translator.glossary_builder import-approved --help
 python -m book_translator.glossary_review --help
 ```
