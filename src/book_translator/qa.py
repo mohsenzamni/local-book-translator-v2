@@ -1,12 +1,15 @@
-﻿
+"""Lightweight structural checks that warn about suspicious translations."""
+
 import re
 
 
 def _count_code_fences(text: str) -> int:
+    """Count Markdown code-fence opening/closing markers."""
     return len(re.findall(r"(?m)^```", text))
 
 
 def _count_table_rows(text: str) -> int:
+    """Count lines that appear to belong to a pipe-delimited table."""
     return sum(
         1
         for line in text.splitlines()
@@ -15,6 +18,7 @@ def _count_table_rows(text: str) -> int:
 
 
 def _count_list_items(text: str) -> int:
+    """Count Markdown ordered and unordered list items."""
     return len(
         re.findall(
             r"(?m)^\s*(?:[-*+]|\d+[.)])\s+",
@@ -27,6 +31,7 @@ def validate_translation(
     source: str,
     translated: str,
 ) -> list[str]:
+    """Return heuristic warnings without rejecting or modifying the translation."""
     issues: list[str] = []
 
     if not translated.strip():

@@ -1,10 +1,12 @@
-﻿
+"""Load approved terminology and find the longest relevant source terms."""
+
 import json
 import re
 from pathlib import Path
 
 
 def load_glossary(path: Path) -> dict[str, str]:
+    """Read an optional JSON object mapping English terms to Persian terms."""
     if not path.exists():
         return {}
 
@@ -29,6 +31,7 @@ def relevant_terms(
     text: str,
     glossary: dict[str, str],
 ) -> dict[str, str]:
+    """Return matching terms, preferring longer matches over overlapping ones."""
     matches: dict[str, str] = {}
     occupied: list[tuple[int, int]] = []
 

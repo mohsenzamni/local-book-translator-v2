@@ -1,3 +1,5 @@
+"""Extract ranked technical-term candidates and cache full-book PDF text."""
+
 from __future__ import annotations
 
 import re
@@ -42,6 +44,8 @@ _ACRONYM_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}\b")
 
 @dataclass
 class TermCandidate:
+    """A normalized glossary candidate with frequency and source evidence."""
+
     term: str
     frequency: int
     category: str = "unclassified"
@@ -55,6 +59,7 @@ class TermCandidate:
     variants: list[str] | None = None
 
     def to_dict(self) -> dict:
+        """Return a JSON-friendly candidate, normalizing optional lists."""
         result = asdict(self)
         result["contexts"] = result["contexts"] or []
         result["variants"] = result["variants"] or []
@@ -62,6 +67,7 @@ class TermCandidate:
 
 
 def _clean_context(text: str, start: int, end: int, radius: int = 150) -> str:
+    """Return a compact, whitespace-normalized excerpt around a term."""
     left = max(0, start - radius)
     right = min(len(text), end + radius)
     return re.sub(r"\s+", " ", text[left:right]).strip()
@@ -95,10 +101,12 @@ def _canonicalize(words: list[str]) -> tuple[str, str]:
 
 
 def _is_acronym(term: str) -> bool:
+    """Check whether a term is an uppercase technical acronym."""
     return bool(_ACRONYM_RE.fullmatch(term))
 
 
 def _is_technical_single_word(term: str) -> bool:
+    """Reject ordinary lowercase words while retaining names and acronyms."""
     if len(term) <= 1:
         return False
     if _is_acronym(term) or re.fullmatch(r"[A-Z][A-Z0-9]{1,9}s", term):
@@ -220,6 +228,7 @@ def extract_candidates(
 
 
 def save_extraction_cache(path: Path, *, pdf_sha256: str, text: str) -> None:
+    """Write extracted text atomically alongside the source PDF fingerprint."""
     import json
     from datetime import datetime, timezone
 
@@ -235,6 +244,7 @@ def save_extraction_cache(path: Path, *, pdf_sha256: str, text: str) -> None:
 
 
 def load_extraction_cache(path: Path, *, pdf_sha256: str) -> str | None:
+    """Load cached text only when it matches the current PDF fingerprint."""
     import json
 
     if not path.is_file():

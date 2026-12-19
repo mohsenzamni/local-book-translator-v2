@@ -1,3 +1,5 @@
+"""Extract PDF text and images, preserving image insertion points as markers."""
+
 from __future__ import annotations
 
 import json
@@ -15,12 +17,15 @@ from docling.document_converter import DocumentConverter, PdfFormatOption
 
 @dataclass(frozen=True)
 class ExtractedImage:
+    """An extracted picture anchor and its optional saved bitmap."""
+
     image_id: str
     page_number: int | None
     path: Path | None
 
 
 def _build_converter(*, extract_images: bool) -> DocumentConverter:
+    """Configure Docling for text extraction, optionally including bitmaps."""
     pipeline_options = PdfPipelineOptions()
     pipeline_options.do_ocr = False
     pipeline_options.generate_picture_images = extract_images
@@ -42,7 +47,7 @@ def extract_document(
     from_page: int = 1,
     to_page: int | None = None,
 ) -> tuple[str, list[ExtractedImage]]:
-    """Extract Markdown and picture assets from an inclusive PDF page range."""
+    """Extract Markdown and pictures from an inclusive, 1-based page range."""
     if from_page < 1:
         raise ValueError("from_page must be 1 or greater.")
     if to_page is not None and to_page < from_page:
@@ -119,6 +124,7 @@ def extract_document(
     image_iterator = iter(extracted)
 
     def replace_placeholder(_match: re.Match[str]) -> str:
+        """Replace one Docling image placeholder with its stable image token."""
         image = next(image_iterator, None)
         return f"[[[{image.image_id}]]]" if image else ""
 
@@ -153,7 +159,7 @@ def extract_document_markdown(
     pdf_path: Path,
     max_pages: int | None = None,
 ) -> str:
-    """Backward-compatible text-only extraction helper."""
+    """Extract Markdown without rendering picture files for glossary analysis."""
     converter = _build_converter(extract_images=False)
     options = {"page_range": (1, max_pages)} if max_pages else {}
     result = converter.convert(str(pdf_path), **options)

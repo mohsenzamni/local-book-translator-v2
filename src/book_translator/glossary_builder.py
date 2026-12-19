@@ -1,3 +1,5 @@
+"""Build candidate and review files from a complete PDF book."""
+
 from __future__ import annotations
 
 import argparse
@@ -19,6 +21,7 @@ from book_translator.parser import extract_document_markdown
 
 
 def _sha256(path: Path) -> str:
+    """Hash a file incrementally to avoid loading the complete PDF into memory."""
     digest = hashlib.sha256()
     with path.open("rb") as source:
         for block in iter(lambda: source.read(1024 * 1024), b""):
@@ -27,6 +30,7 @@ def _sha256(path: Path) -> str:
 
 
 def _write_json(path: Path, data: Any) -> None:
+    """Atomically replace a JSON output file after writing its temporary copy."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(
@@ -37,6 +41,7 @@ def _write_json(path: Path, data: Any) -> None:
 
 
 def _write_review_csv(path: Path, terms: list[dict]) -> None:
+    """Export review rows as a spreadsheet-friendly UTF-8 CSV."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = [
         "term", "variants", "frequency", "classification", "category",
@@ -54,6 +59,7 @@ def _write_review_csv(path: Path, terms: list[dict]) -> None:
 
 
 def _write_approved_glossary(path: Path, terms: list[dict]) -> None:
+    """Write only explicitly approved, non-empty term translations."""
     glossary = {}
     for item in terms:
         if item.get("status") != "approved":
@@ -75,6 +81,7 @@ def build_glossary(
     no_ai: bool = False,
     refresh_extraction: bool = False,
 ) -> list[dict]:
+    """Extract candidates, optionally analyze them, and write review artifacts."""
     if not pdf_path.is_file():
         raise FileNotFoundError(pdf_path)
     if max_candidates < 1:
@@ -144,6 +151,7 @@ def build_glossary(
 
 
 def import_approved_terms(review_path: Path, output_path: Path) -> None:
+    """Import approved translations and their observed variants into JSON."""
     if not review_path.is_file():
         raise FileNotFoundError(review_path)
 
@@ -177,6 +185,7 @@ def import_approved_terms(review_path: Path, output_path: Path) -> None:
 
 
 def main() -> None:
+    """Parse glossary-build/import commands and execute the chosen operation."""
     parser = argparse.ArgumentParser(
         description="Build and review a terminology glossary from a complete PDF book."
     )

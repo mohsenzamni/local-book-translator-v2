@@ -1,3 +1,5 @@
+"""Classify extracted glossary candidates with deterministic guardrails."""
+
 from __future__ import annotations
 
 import json
@@ -75,6 +77,7 @@ _ALWAYS_GENERAL = {
 
 
 def _extract_json(content: str) -> dict[str, Any]:
+    """Parse the JSON object returned by the terminology-analysis model."""
     content = content.strip()
     content = re.sub(r"^```(?:json)?\s*", "", content, flags=re.IGNORECASE)
     content = re.sub(r"\s*```$", "", content)
@@ -89,6 +92,7 @@ def _extract_json(content: str) -> dict[str, Any]:
 
 
 def _normalize_result(candidate: dict, result: dict) -> dict:
+    """Combine candidate evidence with validated model classification fields."""
     term = str(candidate["term"])
     classification = str(result.get("classification", "general")).strip().lower()
     if classification not in {"specialized", "general", "proper_name"}:
@@ -120,13 +124,17 @@ def _normalize_result(candidate: dict, result: dict) -> dict:
 
 
 class GlossaryAnalyzer:
+    """Call the configured language model to analyze glossary candidates."""
+
     def __init__(self) -> None:
+        """Validate API credentials and prepare a reusable HTTP session."""
         if not API_KEY:
             raise RuntimeError("GAPGPT_API_KEY is missing from .env")
         self.endpoint = f"{BASE_URL}/chat/completions"
         self.session = requests.Session()
 
     def analyze_batch(self, candidates: list[dict]) -> list[dict]:
+        """Analyze a single batch and return the model's term records."""
         payload = {
             "model": MODEL,
             "temperature": 0.1,
@@ -177,6 +185,7 @@ class GlossaryAnalyzer:
         *,
         batch_size: int = 35,
     ) -> list[dict]:
+        """Analyze candidates in batches and retain input order in the result."""
         if batch_size < 1:
             raise ValueError("batch_size must be at least 1.")
 

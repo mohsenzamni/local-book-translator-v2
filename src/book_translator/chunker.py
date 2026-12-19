@@ -1,10 +1,13 @@
 ﻿
+"""Split normalized source Markdown into context-aware translation chunks."""
+
 import re
 
 from book_translator.models import TextChunk
 
 
 def _split_long_block(text: str, max_chars: int) -> list[str]:
+    """Split an oversized paragraph at sentence or word boundaries."""
     sentences = re.split(
         r"(?<=[.!?])\s+(?=[A-Z0-9“\"'])",
         text,
@@ -60,6 +63,7 @@ def split_into_chunks(
     max_chars: int,
     context_chars: int = 500,
 ) -> list[TextChunk]:
+    """Build bounded chunks while keeping headings and prior context useful."""
     if max_chars < 1:
         raise ValueError("max_chars must be greater than zero.")
 
@@ -90,6 +94,7 @@ def split_into_chunks(
     current = ""
 
     def flush() -> None:
+        """Store the pending chunk and reset the accumulator."""
         nonlocal current
 
         if current.strip():

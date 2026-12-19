@@ -1,9 +1,12 @@
 ﻿
+"""Normalize extracted text without removing meaningful paragraph boundaries."""
+
 import re
 import unicodedata
 
 
 def normalize_text(text: str) -> str:
+    """Normalize Unicode and whitespace for stable chunking and cache checks."""
     text = unicodedata.normalize("NFC", text)
 
     text = text.replace("\r\n", "\n")

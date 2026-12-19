@@ -1,3 +1,5 @@
+"""Review glossary candidates in resumable batches and export review sheets."""
+
 from __future__ import annotations
 
 import argparse
@@ -79,6 +81,7 @@ Do not include markdown fences or commentary.
 
 
 def _atomic_json(path: Path, payload: Any) -> None:
+    """Persist JSON by replacing the destination only after a full write."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")
     temp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -86,6 +89,7 @@ def _atomic_json(path: Path, payload: Any) -> None:
 
 
 def _parse_list(value: Any) -> list[str]:
+    """Normalize list-like JSON and delimited spreadsheet cell values."""
     if value is None:
         return []
     if isinstance(value, list):
@@ -98,6 +102,7 @@ def _parse_list(value: Any) -> list[str]:
 
 
 def _read_input(path: Path) -> list[dict[str, Any]]:
+    """Read candidate rows from JSON, CSV, or supported Excel workbooks."""
     suffix = path.suffix.lower()
     if suffix == ".json":
         data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -144,6 +149,7 @@ def _read_input(path: Path) -> list[dict[str, Any]]:
 
 
 def _extract_json(content: str) -> dict[str, Any]:
+    """Extract a JSON object from the model's response text."""
     content = content.strip()
     if content.startswith("```"):
         content = content.split("\n", 1)[-1]
@@ -159,13 +165,17 @@ def _extract_json(content: str) -> dict[str, Any]:
 
 
 class ApiReviewer:
+    """Validate and enrich glossary candidates through the configured API."""
+
     def __init__(self) -> None:
+        """Validate API credentials and prepare a reusable HTTP session."""
         if not API_KEY:
             raise RuntimeError("GAPGPT_API_KEY is missing from .env")
         self.endpoint = f"{BASE_URL.rstrip('/')}/chat/completions"
         self.session = requests.Session()
 
     def review_batch(self, batch: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Review one batch and enforce one valid model result per input term."""
         payload = {
             "model": MODEL,
             "temperature": 0.1,
@@ -230,6 +240,7 @@ class ApiReviewer:
 
 
 def _write_outputs(out_dir: Path, rows: list[dict[str, Any]]) -> None:
+    """Write review data as JSON and CSV, plus XLSX when openpyxl is installed."""
     out_dir.mkdir(parents=True, exist_ok=True)
     json_rows = []
     for row in rows:
@@ -273,6 +284,7 @@ def _write_outputs(out_dir: Path, rows: list[dict[str, Any]]) -> None:
 
 
 def review_file(input_path: Path, output_dir: Path, batch_size: int = 25) -> list[dict[str, Any]]:
+    """Review candidates in checkpointed batches and produce final exports."""
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1")
     rows = _read_input(input_path)
@@ -314,6 +326,7 @@ def review_file(input_path: Path, output_dir: Path, batch_size: int = 25) -> lis
 
 
 def main() -> None:
+    """Parse review command-line arguments and run the reviewer."""
     parser = argparse.ArgumentParser(description="Review glossary candidates with GapGPT and export Excel/CSV.")
     parser.add_argument("input", type=Path, help="Candidates or glossary file (.xlsx, .xlsm, .csv, .json)")
     parser.add_argument("--output-dir", type=Path, default=Path("data/glossary-review"))

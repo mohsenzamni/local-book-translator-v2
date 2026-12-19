@@ -1,3 +1,5 @@
+"""Command-line entry point for translating PDF books."""
+
 from __future__ import annotations
 
 import argparse
@@ -8,6 +10,7 @@ from book_translator.pipeline import translate_pdf
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Define the supported translation command and its options."""
     parser = argparse.ArgumentParser(
         prog="book-translator",
         description="Translate PDF books into Persian while preserving figures.",
@@ -40,6 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    """Parse command-line arguments and start the requested operation."""
     args = build_parser().parse_args()
     ensure_directories()
 

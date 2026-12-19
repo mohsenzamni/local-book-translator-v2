@@ -1,3 +1,5 @@
+"""Coordinate PDF extraction, cached translation, and final document output."""
+
 from __future__ import annotations
 
 import hashlib
@@ -27,6 +29,7 @@ def document_id(
     from_page: int = 1,
     to_page: int | None = None,
 ) -> str:
+    """Create a stable cache identity from PDF bytes and the selected range."""
     digest = hashlib.sha256()
     with path.open("rb") as file:
         for block in iter(lambda: file.read(1024 * 1024), b""):
@@ -46,6 +49,7 @@ def _default_output_path(
     from_page: int,
     to_page: int | None,
 ) -> Path:
+    """Choose a descriptive output filename for a full book or page range."""
     if from_page == 1 and to_page is None:
         filename = f"{pdf_path.stem}-fa.pdf"
     else:
@@ -62,6 +66,7 @@ def translate_pdf(
     force: bool = False,
     max_pages: int | None = None,
 ) -> None:
+    """Translate a PDF page range and write its companion HTML and PDF files."""
     if not pdf_path.is_file():
         raise FileNotFoundError(pdf_path)
     if max_pages is not None:

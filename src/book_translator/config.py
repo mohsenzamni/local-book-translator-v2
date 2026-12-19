@@ -1,4 +1,5 @@
-﻿
+"""Load project paths and translation settings from the environment."""
+
 import os
 from pathlib import Path
 
@@ -40,6 +41,7 @@ MAX_RETRIES = 2
 
 
 def ensure_directories() -> None:
+    """Create the runtime directories required before processing a PDF."""
     for directory in (
         INPUT_DIR,
         OUTPUT_DIR,

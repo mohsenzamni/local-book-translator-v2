@@ -1,4 +1,6 @@
 
+"""Send context-aware English-to-Persian translation requests to the API."""
+
 import time
 
 import requests
@@ -63,7 +65,10 @@ STRICT REQUIREMENTS:
 
 
 class Translator:
+    """Translate source segments using the configured chat-completions service."""
+
     def __init__(self, glossary: dict[str, str]) -> None:
+        """Validate API configuration and prepare a reusable HTTP session."""
         if not API_KEY:
             raise RuntimeError(
                 "GAPGPT_API_KEY is missing from .env"
@@ -78,6 +83,7 @@ class Translator:
         text: str,
         context: str = "",
     ) -> str:
+        """Translate one chunk, retrying transient failures with backoff."""
         terms = relevant_terms(text, self.glossary)
 
         glossary_text = "\n".join(

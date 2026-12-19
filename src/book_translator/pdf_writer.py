@@ -1,4 +1,6 @@
 
+"""Render translated Markdown as RTL HTML and print it with a local browser."""
+
 from __future__ import annotations
 
 import html
@@ -58,6 +60,7 @@ _DIGIT_TRANSLATION = str.maketrans(
 
 
 def _normalize_number(number: str) -> str:
+    """Convert Persian and Arabic-Indic digits to ASCII for matching."""
     return number.translate(_DIGIT_TRANSLATION)
 
 
@@ -109,6 +112,7 @@ def _mark_footnote_references(
         return fragment
 
     def replace(match: re.Match[str]) -> str:
+        """Wrap only numbers confirmed as footnote references."""
         number = match.group(1)
 
         if _normalize_number(number) not in footnote_ids:
@@ -161,6 +165,7 @@ class _LatinRunIsolator(HTMLParser):
     _BLOCKED_TAGS = {"code", "pre", "bdi", "a"}
 
     def __init__(self) -> None:
+        """Initialize buffers for rebuilding parsed HTML with LTR spans."""
         super().__init__(convert_charrefs=False)
         self.parts: list[str] = []
         self.stack: list[str] = []
@@ -170,6 +175,7 @@ class _LatinRunIsolator(HTMLParser):
         tag: str,
         attrs: list[tuple[str, str | None]],
     ) -> None:
+        """Preserve tags and track nesting for bidirectional isolation."""
         attributes = "".join(
             f' {name}="{html.escape(value or "", quote=True)}"'
             for name, value in attrs
@@ -178,6 +184,7 @@ class _LatinRunIsolator(HTMLParser):
         self.stack.append(tag)
 
     def handle_endtag(self, tag: str) -> None:
+        """Preserve a closing tag and remove its matching open stack entry."""
         self.parts.append(f"</{tag}>")
 
         if tag in self.stack:
@@ -189,6 +196,7 @@ class _LatinRunIsolator(HTMLParser):
         tag: str,
         attrs: list[tuple[str, str | None]],
     ) -> None:
+        """Preserve a self-closing tag and its escaped attributes."""
         attributes = "".join(
             f' {name}="{html.escape(value or "", quote=True)}"'
             for name, value in attrs
@@ -196,6 +204,7 @@ class _LatinRunIsolator(HTMLParser):
         self.parts.append(f"<{tag}{attributes}/>")
 
     def handle_data(self, data: str) -> None:
+        """Escape text and isolate Latin segments outside blocked elements."""
         if any(tag in self._BLOCKED_TAGS for tag in self.stack):
             self.parts.append(html.escape(data, quote=False))
             return
@@ -218,6 +227,7 @@ class _LatinRunIsolator(HTMLParser):
         self._append_latin_segments(data[last:])
 
     def _append_latin_segments(self, data: str) -> None:
+        """Split text around Latin runs and wrap each run in a left-to-right span."""
         last = 0
 
         for match in _LATIN_RUN.finditer(data):
@@ -234,13 +244,16 @@ class _LatinRunIsolator(HTMLParser):
         self.parts.append(html.escape(data[last:], quote=False))
 
     def handle_entityref(self, name: str) -> None:
+        """Preserve an existing named HTML entity."""
         self.parts.append(f"&{name};")
 
     def handle_charref(self, name: str) -> None:
+        """Preserve an existing numeric HTML character reference."""
         self.parts.append(f"&#{name};")
 
 
 def _isolate_latin_runs(fragment: str) -> str:
+    """Add left-to-right isolation around Latin text in an HTML fragment."""
     parser = _LatinRunIsolator()
     parser.feed(fragment)
     parser.close()
@@ -248,6 +261,7 @@ def _isolate_latin_runs(fragment: str) -> str:
 
 
 def _is_table_separator(line: str) -> bool:
+    """Recognize the Markdown separator row that follows a table header."""
     cells = line.strip().strip("|").split("|")
     return bool(cells) and all(
         re.fullmatch(r"\s*:?-{3,}:?\s*", cell)
@@ -256,6 +270,7 @@ def _is_table_separator(line: str) -> bool:
 
 
 def _table_cells(line: str) -> list[str]:
+    """Split a pipe-delimited Markdown row into trimmed cell values."""
     return [
         cell.strip()
         for cell in line.strip().strip("|").split("|")
@@ -384,6 +399,7 @@ def markdown_to_html(
     in_code = False
 
     def flush_paragraph() -> None:
+        """Render buffered paragraph text or extract a recognized footnote."""
         if not paragraph:
             return
 
@@ -411,6 +427,7 @@ def markdown_to_html(
         )
 
     def flush_list() -> None:
+        """Render buffered list items using the current list type."""
         nonlocal list_type
 
         if not list_items:
@@ -433,6 +450,7 @@ def markdown_to_html(
         list_type = None
 
     def flush_quote() -> None:
+        """Render buffered Markdown quote lines as one blockquote."""
         if quote_lines:
             text = " ".join(quote_lines)
             content = _inline_markdown(text)
@@ -448,6 +466,7 @@ def markdown_to_html(
             quote_lines.clear()
 
     def flush_code() -> None:
+        """Render buffered code lines without applying RTL text processing."""
         if code_lines:
             content = html.escape("\n".join(code_lines))
             output.append(
@@ -456,6 +475,7 @@ def markdown_to_html(
             code_lines.clear()
 
     def flush_all() -> None:
+        """Flush prose, list, and quote buffers at a block boundary."""
         flush_paragraph()
         flush_list()
         flush_quote()
@@ -704,6 +724,7 @@ def _build_html(
     translations: list[str],
     images: dict[str, Path] | None = None,
 ) -> str:
+    """Assemble a complete RTL HTML document with print-oriented styling."""
     images = images or {}
     footnote_ids = _collect_footnote_ids(translations)
 
